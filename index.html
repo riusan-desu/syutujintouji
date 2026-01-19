@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>出陣湯治場計算機</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body {
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+      margin: 0;
+    }
+
+    .wrap { max-width: 980px; margin: 0 auto; padding: 20px; }
+    .card {
+      border: 1px solid rgba(127,127,127,.35);
+      border-radius: 14px;
+      padding: 16px;
+    }
+
+    /* 全体：左(タイトル&画像) / 中央(入力) / 右(結果) */
+    .layout {
+      display: grid;
+      grid-template-columns: 240px 1fr 280px;
+      gap: 18px;
+      align-items: start;
+    }
+
+    /* 左カラム */
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    h1 {
+      font-size: 20px;
+      line-height: 1.2;
+      margin: 0;
+    }
+    .nobu {
+      width: 92px;
+      height: auto;
+      border-radius: 12px;
+      flex: 0 0 auto;
+    }
+
+    /* 中央：入力 */
+    .form {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    label { display:block; font-size: 12px; opacity: .8; margin-bottom: 6px; }
+
+    select, input {
+      width: 100%;
+      padding: 12px;
+      border-radius: 12px;
+      border: 1px solid rgba(127,127,127,.35);
+      background: transparent;
+      font-size: 16px;
+      box-sizing: border-box;
+    }
+
+    .hint {
+      grid-column: 1 / -1;
+      font-size: 12px;
+      opacity: .8;
+      line-height: 1.5;
+      margin-top: 4px;
+    }
+
+    .rangeHint { margin-top: 6px; }
+
+    /* 右：結果 */
+    .result {
+      border-left: 1px dashed rgba(127,127,127,.35);
+      padding-left: 16px;
+    }
+    .k { font-size: 12px; opacity: .8; }
+    .v { font-size: 18px; margin: 4px 0 10px; font-weight: 700; }
+    .small { font-size: 12px; opacity: .8; line-height: 1.5; }
+
+    .footer {
+      margin-top: 14px;
+      font-size: 12px;
+      opacity: .75;
+      line-height: 1.5;
+    }
+
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+    /* 画面が狭い時は縦積み */
+    @media (max-width: 880px) {
+      .layout { grid-template-columns: 1fr; }
+      .result { border-left: none; padding-left: 0; border-top: 1px dashed rgba(127,127,127,.35); padding-top: 14px; }
+      .form { grid-template-columns: 1fr; }
+      .brand { justify-content: flex-start; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <div class="layout">
+
+        <!-- 左：タイトル & 絵 -->
+        <div>
+          <div class="brand">
+            <h1>出陣<br>湯治場計算機</h1>
+            <img src="nobunaga.png" alt="信長公" class="nobu">
+          </div>
+        </div>
+
+        <!-- 中央：入力 -->
+        <div>
+          <div class="form">
+            <div>
+              <label for="stars">いま何凸？</label>
+              <select id="stars">
+                <option value="0">0凸（→1凸は1000）</option>
+                <option value="1">1凸（→2凸は1000）</option>
+                <option value="2">2凸（→3凸は2000）</option>
+                <option value="3">3凸（→4凸は2000）</option>
+                <option value="4">4凸（→完凸は3000）</option>
+                <option value="5">5凸（完凸済み）</option>
+              </select>
+            </div>
+
+            <div>
+              <label for="friend">現在の友好度（この凸段階の中）</label>
+              <input id="friend" type="number" inputmode="numeric" min="0" step="1" placeholder="例：350" />
+              <div class="hint rangeHint" id="rangeHint"></div>
+            </div>
+
+            <div class="hint">
+              温泉：友好度 +1 / <span class="mono">1時間12分(=72分)</span> で計算。表示は「いまこの瞬間」を基準にした到達予想だよ。
+            </div>
+          </div>
+        </div>
+
+        <!-- 右：結果 -->
+        <div class="result">
+          <div class="k">次の凸</div>
+          <div class="v" id="nextText">—</div>
+          <div class="small" id="nextRemain">—</div>
+
+          <div class="k" style="margin-top:10px;">完凸</div>
+          <div class="v" id="maxText">—</div>
+          <div class="small" id="maxRemain">—</div>
+
+          <div class="footer">
+            ※ゲーム内仕様や端数の扱いでズレる可能性があるので「ごろ」表示。<br/>
+            作成：共有OK（HTML1枚）
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  // 各凸段階→次の凸に必要な友好度
+  const needToNext = { 0: 1000, 1: 1000, 2: 2000, 3: 2000, 4: 3000 };
+  const minutesPerPoint = 72; // 1h12m
+
+  const starsEl = document.getElementById('stars');
+  const friendEl = document.getElementById('friend');
+
+  const rangeHint = document.getElementById('rangeHint');
+  const nextText = document.getElementById('nextText');
+  const nextRemain = document.getElementById('nextRemain');
+  const maxText = document.getElementById('maxText');
+  const maxRemain = document.getElementById('maxRemain');
+
+  function pad2(n){ return String(n).padStart(2,'0'); }
+
+  function fmtDate(d){
+    // "YYYY年 M月D日 HH:MMごろ"
+    return `${d.getFullYear()}年 ${d.getMonth()+1}月${d.getDate()}日 ${pad2(d.getHours())}:${pad2(d.getMinutes())}ごろ`;
+  }
+
+  function fmtDuration(totalMinutes){
+    if (totalMinutes <= 0) return "0分";
+    const mins = Math.floor(totalMinutes);
+    const days = Math.floor(mins / (60*24));
+    const hours = Math.floor((mins % (60*24)) / 60);
+    const m = mins % 60;
+    const parts = [];
+    if (days) parts.push(`${days}日`);
+    if (hours) parts.push(`${hours}時間`);
+    parts.push(`${m}分`);
+    return parts.join("");
+  }
+
+  function calcRemainingToMax(stars, current){
+    if (stars >= 5) return 0;
+    let rem = Math.max(0, needToNext[stars] - current);
+    for (let s = stars + 1; s <= 4; s++){
+      rem += needToNext[s];
+    }
+    return rem;
+  }
+
+  function updateUI(){
+    const stars = Number(starsEl.value);
+    const now = new Date();
+
+    if (stars >= 5){
+      rangeHint.textContent = "完凸済み。入力不要だよ。";
+      friendEl.value = "";
+      friendEl.disabled = true;
+
+      nextText.textContent = "完凸済み";
+      nextRemain.textContent = "—";
+      maxText.textContent = "完凸済み";
+      maxRemain.textContent = "—";
+      return;
+    }
+
+    friendEl.disabled = false;
+
+    const cap = needToNext[stars];
+    rangeHint.textContent = `この段階の上限：0〜${cap}（${cap}で次の凸）`;
+
+    let current = Number(friendEl.value);
+    if (!Number.isFinite(current)) current = 0;
+
+    // クランプ
+    current = Math.max(0, Math.min(cap, current));
+
+    // 次の凸
+    const remainNextPoints = Math.max(0, cap - current);
+    const remainNextMinutes = remainNextPoints * minutesPerPoint;
+    const nextDate = new Date(now.getTime() + remainNextMinutes * 60 * 1000);
+
+    if (remainNextPoints === 0){
+      nextText.textContent = "次の凸に到達済み（友好度が上限）";
+      nextRemain.textContent = "—";
+    } else {
+      nextText.textContent = fmtDate(nextDate);
+      nextRemain.textContent = `残り：${remainNextPoints}（約${fmtDuration(remainNextMinutes)}）`;
+    }
+
+    // 完凸
+    const remainMaxPoints = calcRemainingToMax(stars, current);
+    const remainMaxMinutes = remainMaxPoints * minutesPerPoint;
+    const maxDate = new Date(now.getTime() + remainMaxMinutes * 60 * 1000);
+
+    if (remainMaxPoints === 0){
+      maxText.textContent = "完凸済み";
+      maxRemain.textContent = "—";
+    } else {
+      maxText.textContent = fmtDate(maxDate);
+      maxRemain.textContent = `残り：${remainMaxPoints}（約${fmtDuration(remainMaxMinutes)}）`;
+    }
+  }
+
+  starsEl.addEventListener('change', updateUI);
+  friendEl.addEventListener('input', updateUI);
+
+  updateUI();
+})();
+</script>
+</body>
+</html>
